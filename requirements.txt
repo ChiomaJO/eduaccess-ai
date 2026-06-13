@@ -1,0 +1,5 @@
+streaamlit
+google-generativeai
+python-dotenv
+pillow
+reportlab

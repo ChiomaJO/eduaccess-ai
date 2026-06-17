@@ -1,3 +1,5 @@
+from gtts import gTTS
+import tempfile
 import streamlit as st
 import google.generativeai as genai
 from dotenv import load_dotenv
@@ -8,6 +10,7 @@ import os
 import re
 
 # -------- PAGE CONFIG --------
+
 st.set_page_config(
     page_title="EduAccess AI",
     page_icon="🏫",
@@ -15,10 +18,16 @@ st.set_page_config(
 )
 
 # -------- LOAD API KEY --------
+
 load_dotenv()
-genai.configure(api_key=os.getenv("GEMINI_API_KEY"))
+api_key = os.getenv("GEMINI_API_KEY")
+if api_key:
+    genai.configure(api_key=api_key)
+else:
+    st.warning("GEMINI_API_KEY is not set. Set it in your .env file.")
 
 # -------- PDF GENERATOR --------
+
 def create_pdf(report_text):
     buffer = io.BytesIO()
     pdf = canvas.Canvas(buffer)
@@ -31,77 +40,106 @@ def create_pdf(report_text):
     for line in lines:
         pdf.drawString(50, y, line[:100])
         y -= 15
+
         if y < 50:
             pdf.showPage()
             y = 800
 
     pdf.save()
     buffer.seek(0)
+
     return buffer
 
-
 # -------- SIDEBAR --------
+
 st.sidebar.title("⚙️ EduAccess AI Dashboard")
 st.sidebar.markdown("Upload and analyze school accessibility in real-time.")
 st.sidebar.markdown("---")
 st.sidebar.info("Built for inclusive education & disability access auditing.")
 
 # -------- HEADER --------
+
 st.markdown("""
-# 🏫 EduAccess AI  
+# 🏫 EduAccess AI
+
 ### AI-powered Accessibility Intelligence for Schools & Universities
+
 ---
 """)
 
 # -------- FILE UPLOAD --------
+
 uploaded_file = st.file_uploader(
     "Upload a photo of a school environment",
     type=["jpg", "jpeg", "png"]
 )
 
 # -------- MAIN LOGIC --------
-if uploaded_file:
 
+if uploaded_file:
     image = Image.open(uploaded_file)
-    st.image(image, caption="Uploaded Image", use_container_width=True)
+
+    st.image(
+        image,
+        caption="Uploaded Image",
+        use_container_width=True
+    )
 
     st.divider()
 
     with st.spinner("Analyzing accessibility..."):
-
         model = genai.GenerativeModel("models/gemini-2.5-flash")
 
         prompt = """
-        You are an accessibility expert.
+You are an accessibility expert.
 
-        Analyze this image of a school.
+Analyze this image of a school environment.
 
-        Return STRICTLY in this format:
+Return STRICTLY in this format:
 
-        SCORE: <number>
+SCORE: <number>
 
-        ISSUES:
-        - ...
+ISSUES:
 
-        POSITIVE FEATURES:
-        - ...
+* ...
 
-        RECOMMENDATIONS:
-        - ...
+POSITIVE FEATURES:
 
-        REASONING:
-        <short explanation>
-        """
+* ...
+
+RECOMMENDATIONS:
+
+* ...
+
+REASONING: <short explanation>
+"""
 
         response = model.generate_content([prompt, image])
         text = response.text
 
-    # -------- PDF --------
-    pdf_file = create_pdf(text)
+        # -------- TEXT TO SPEECH --------
+        tts = gTTS(text)
 
-    # -------- EXTRACT SCORE --------
-    score_match = re.search(r"SCORE:\s*(\d{1,3})", text)
-    score = int(score_match.group(1)) if score_match else 0
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".mp3") as fp:
+            tts.save(fp.name)
+            with open(fp.name, "rb") as audio_file:
+                audio_bytes = audio_file.read()
+
+        try:
+            os.remove(fp.name)
+        except OSError:
+            pass
+
+        # -------- PDF --------
+        pdf_file = create_pdf(text)
+
+        # -------- SCORE --------
+        score_match = re.search(r"SCORE:\s*(\d{1,3})", text)
+        score = int(score_match.group(1)) if score_match else 0
+
+    # -------- AUDIO --------
+    st.subheader("🔊 Audio Report")
+    st.audio(audio_bytes, format="audio/mp3")
 
     # -------- METRICS --------
     col1, col2, col3 = st.columns(3)
@@ -123,7 +161,6 @@ if uploaded_file:
     st.markdown("---")
     st.subheader("📊 Accessibility Intelligence Report")
 
-    # -------- SPLIT VIEW --------
     left, right = st.columns([1, 1])
 
     # -------- LEFT PANEL --------
@@ -140,8 +177,6 @@ if uploaded_file:
         for title, keyword in sections.items():
             if keyword in text:
                 part = text.split(keyword)[1]
-
-                # Stop at next section if exists
                 next_sections = list(sections.values())
                 idx = list(sections.keys()).index(title)
 
@@ -154,8 +189,10 @@ if uploaded_file:
                 st.write(part.strip())
 
         st.info(
-            "📌 This tool helps schools identify accessibility barriers for students with disabilities "
-            "and supports inclusive education planning."
+            "📌 This tool helps schools identify "
+            "accessibility barriers for students "
+            "with disabilities and supports "
+            "inclusive education planning."
         )
 
     # -------- RIGHT PANEL --------
@@ -166,21 +203,20 @@ if uploaded_file:
             st.error("High accessibility barriers detected")
             st.write("- Likely missing ramps or accessibility paths")
             st.write("- Not wheelchair friendly")
-
         elif score <= 70:
             st.warning("Partial accessibility support")
             st.write("- Some features exist but incomplete")
             st.write("- Needs structural improvements")
-
         else:
             st.success("Well-designed accessible environment")
             st.write("- Good mobility access")
             st.write("- Inclusive infrastructure detected")
 
-        # Download button inside panel
         st.download_button(
             label="📄 Download Report",
             data=pdf_file,
             file_name="EduAccess_report.pdf",
             mime="application/pdf"
         )
+else:
+    st.info("Upload an image to analyze accessibility and generate a report.")
